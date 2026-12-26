@@ -1,0 +1,80 @@
+name: Release
+
+# `vX.Y.Z` 形式のタグを push すると、GitHub Release を作成し、
+# 各プラットフォーム向けのビルド成果物をアップロードする。
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# タグのバージョンは Cargo.toml の version と一致している必要がある。
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+
+permissions:
+  contents: read
+
+jobs:
+  # タグと Cargo.toml の整合を最初に確認する (ビルドを始める前に弾く)。
+  check-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: タグと Cargo.toml のバージョンが一致することを確認
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          cargo_version=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
+          if [ "$tag" != "$cargo_version" ]; then
+            echo "::error::タグは v$tag ですが、Cargo.toml の version は $cargo_version です"
+            exit 1
+          fi
+          echo "バージョン $tag でリリースします"
+
+  create-release:
+    needs: check-tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/create-gh-release-action@v1
+        with:
+          token: ${{ github.token }}
+          title: ${{ github.ref_name }}
+
+  upload-assets:
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            build-tool: cargo
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            build-tool: cross
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            build-tool: cargo
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            build-tool: cargo
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            build-tool: cargo
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/upload-rust-binary-action@v1
+        with:
+          bin: pdfcrack-r2
+          target: ${{ matrix.target }}
+          build-tool: ${{ matrix.build-tool }}
+          # Unix は .tar.gz、Windows は .zip。両方に README と LICENSE を同梱する。
+          tar: unix
+          zip: windows
+          checksum: sha256
+          include: README.md,LICENSE

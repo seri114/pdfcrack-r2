@@ -46,6 +46,20 @@ $ pdfcrack-r2 modern.pdf --info
 
 ## インストール
 
+**ビルド済みバイナリ**: [Releases](https://github.com/seri114/pdfcrack-r2/releases)
+から、`vX.Y.Z` タグごとに次のアーカイブがダウンロードできます。
+Unix は `.tar.gz`、Windows は `.zip` で、どちらにも README と LICENSE が
+同梱されています。
+
+| ファイル | 対象 |
+|---------|------|
+| `pdfcrack-r2-aarch64-apple-darwin` | Apple Silicon の macOS |
+| `pdfcrack-r2-x86_64-apple-darwin` | Intel の macOS |
+| `pdfcrack-r2-aarch64-unknown-linux-gnu` | ARM64 の Linux |
+| `pdfcrack-r2-x86_64-unknown-linux-gnu` | x86-64 の Linux |
+| `pdfcrack-r2-x86_64-pc-windows-msvc` | x86-64 の Windows |
+| `*.sha256` | 各アーカイブのチェックサム |
+
 **ソースから** (Rust 1.88 以上):
 
 ```sh
@@ -179,6 +193,17 @@ cargo fmt --all --check && cargo clippy --all-targets --all-features -- -D warni
 `test-util` は、Revision 2 と RC4-128 で暗号化した PDF をメモリ上に作る
 補助関数を公開する Cargo フィーチャーです。テストスイートでは自動的に有効に
 なり、デフォルトのビルドには含まれません。
+
+### リリースの手順
+
+`Cargo.toml` の `version` を上げて `main` にマージし、同じバージョンのタグを
+push すると、GitHub Actions が Release を作成して各プラットフォームの
+バイナリをアップロードします (`.github/workflows/release.yml`)。タグと
+`Cargo.toml` のバージョンが一致しない場合は何もリリースされずに失敗します。
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
 
 ## ライセンス
 
