@@ -1,13 +1,13 @@
-//! Helpers for building encrypted fixtures. Enabled with the `test-util`
-//! feature so integration tests and benchmarks can share them.
+//! 暗号化されたテスト用 PDF を作る補助関数。統合テストとベンチマークで共有するため、
+//! `test-util` フィーチャーを有効にしたときだけコンパイルされる。
 
 use lopdf::encryption::{EncryptionState, EncryptionVersion, Permissions};
 use lopdf::{dictionary, Document, Object, Stream, StringFormat};
 
-/// Returns the decoded bytes of page `page_no`'s content stream.
+/// `page_no` ページ目のコンテンツストリームをデコードしたバイト列を返す。
 ///
-/// Use it to check that a decrypted copy still carries its payload rather
-/// than merely lacking an `/Encrypt` entry.
+/// 復号したコピーから `/Encrypt` が消えただけでなく、中身も残っていることを
+/// 確認するのに使う。
 pub fn page_content(doc: &Document, page_no: u32) -> Vec<u8> {
     let pages = doc.get_pages();
     let page = doc.get_object(pages[&page_no]).unwrap().as_dict().unwrap();
@@ -15,8 +15,8 @@ pub fn page_content(doc: &Document, page_no: u32) -> Vec<u8> {
     doc.get_object(contents).unwrap().as_stream().unwrap().content.clone()
 }
 
-/// Returns a one-page PDF encrypted with the Standard Security Handler,
-/// Revision 2 (RC4-40), opened by `user_password`.
+/// Standard セキュリティハンドラ Revision 2 (RC4-40) で暗号化した1ページの PDF を
+/// 返す。`user_password` で開ける。
 pub fn encrypted_r2_pdf(content: &[u8], user_password: &str, owner_password: &str) -> Vec<u8> {
     let mut doc = Document::with_version("1.4");
     let pages_id = doc.new_object_id();
@@ -62,8 +62,8 @@ pub fn encrypted_r2_pdf(content: &[u8], user_password: &str, owner_password: &st
     out
 }
 
-/// Returns a one-page PDF encrypted with RC4-128 (`/V 2 /R 3`), used to check
-/// that the tool refuses unsupported revisions cleanly.
+/// RC4-128 (`/V 2 /R 3`) で暗号化した1ページの PDF を返う。対応していないリビジョンを
+/// ツールがきれいに拒否することを確認するのに使う。
 pub fn encrypted_rc4_128_pdf(user_password: &str, owner_password: &str) -> Vec<u8> {
     let mut doc = Document::with_version("1.4");
     let pages_id = doc.new_object_id();

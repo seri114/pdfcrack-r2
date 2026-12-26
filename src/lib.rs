@@ -1,15 +1,15 @@
-//! Fast brute-force password recovery for PDF files encrypted with the legacy
-//! Standard Security Handler, Revision 2 (RC4, 40-bit keys).
+//! PDF の旧式暗号「Standard セキュリティハンドラ Revision 2」(RC4、40ビット鍵) で
+//! 保護されたファイルのパスワードを、総当たりで高速に復元する。
 //!
-//! PDF 32000-1 §7.6.3 defines how a user password is verified: derive a 40-bit
-//! key from the password plus the document's `/O`, `/P` and file `/ID` entries,
-//! RC4-encrypt a fixed padding string with that key and compare the result with
-//! the `/U` entry. A candidate is the right password when all 32 bytes match.
+//! PDF 32000-1 §7.6.3 では、ユーザーパスワードの検証を次のように定めている。
+//! パスワードと文書の `/O`・`/P`・トレーラの `/ID` から 40ビットの鍵を導出し、
+//! 固定のパディング文字列をその鍵で RC4 暗号化した結果が `/U` と一致すれば正解。
+//! 32バイトすべてが一致した候補がパスワードである。
 //!
 //! ```no_run
 //! use pdfcrack_r2::mask::Mask;
-//! use pdfcrack_r2::search::{self, Outcome};
 //! use pdfcrack_r2::pdf;
+//! use pdfcrack_r2::search::{self, Outcome};
 //! use std::path::Path;
 //!
 //! let params = pdf::read_params(Path::new("secret.pdf"))?;

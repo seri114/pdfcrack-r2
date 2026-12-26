@@ -10,8 +10,8 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
-/// Number of digits in the benchmark mask; `PDFCRACK_BENCH_DIGITS` overrides
-/// it so tests can run a tiny keyspace in debug builds.
+/// ベンチマークで使うマスクの桁数。テストが debug ビルドで小さな探索空間を
+/// 回せるよう、環境変数 `PDFCRACK_BENCH_DIGITS` で上書きできる。
 const DEFAULT_BENCH_DIGITS: usize = 8;
 
 fn main() -> ExitCode {
@@ -19,7 +19,7 @@ fn main() -> ExitCode {
     match run(&cli) {
         Ok(code) => code,
         Err(err) => {
-            eprintln!("error: {err}");
+            eprintln!("エラー: {err}");
             ExitCode::from(2)
         }
     }
@@ -30,18 +30,18 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         return benchmark(cli);
     }
 
-    let pdf_path = cli.pdf.as_deref().ok_or("a PDF file is required")?;
+    let pdf_path = cli.pdf.as_deref().ok_or("PDF ファイルを指定してください")?;
 
     if cli.info {
         return info(pdf_path);
     }
 
-    let mask_str = cli.mask.as_deref().ok_or("--mask is required")?;
+    let mask_str = cli.mask.as_deref().ok_or("--mask でマスクを指定してください")?;
     let params = pdf::read_params(pdf_path)?;
     let mask = Mask::parse(mask_str, &cli.charsets())?;
 
     if !cli.verbose {
-        eprintln!("{}: keyspace {}", mask, mask.keyspace());
+        eprintln!("マスク {} / 長さ {} / 組み合わせ {}", mask, mask.len(), mask.keyspace());
     }
 
     let cfg = SearchConfig {
@@ -59,16 +59,16 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
 
     match outcome {
         Outcome::Found(pw) => {
-            println!("Password: {}", display_password(&pw));
-            eprintln!("found in {:.1}s", started.elapsed().as_secs_f64());
+            println!("パスワード: {}", display_password(&pw));
+            eprintln!("{:.1} 秒で見つかりました", started.elapsed().as_secs_f64());
             if let Some(out) = &cli.output {
                 pdf::decrypt(pdf_path, &pw, out)?;
-                eprintln!("decrypted copy written to {}", out.display());
+                eprintln!("復号したコピーを {} に書き出しました", out.display());
             }
             Ok(ExitCode::SUCCESS)
         }
         Outcome::Exhausted => {
-            eprintln!("not found ({:.1}s)", started.elapsed().as_secs_f64());
+            eprintln!("見つかりませんでした ({:.1} 秒)", started.elapsed().as_secs_f64());
             Ok(ExitCode::from(1))
         }
     }
@@ -77,14 +77,14 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
 fn info(path: &Path) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let info = pdf::inspect(path)?;
     println!(
-        "Security handler : {} (/V {} /R {}, {}-bit)",
+        "セキュリティハンドラ: {} (/V {} /R {}, {} ビット)",
         info.handler, info.version, info.revision, info.key_length_bits
     );
     if info.is_supported() {
-        println!("Supported        : yes (Revision 2, RC4-40)");
+        println!("対応              : する (Revision 2、RC4-40)");
         Ok(ExitCode::SUCCESS)
     } else {
-        eprintln!("Supported        : no - only Revision 2 (RC4-40) can be brute-forced");
+        eprintln!("対応              : 対象外。総当たりで復元できるのは Revision 2 (RC4-40) のみです");
         Ok(ExitCode::from(1))
     }
 }
@@ -104,14 +104,14 @@ fn benchmark(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let secs = started.elapsed().as_secs_f64();
     debug_assert_eq!(outcome, Outcome::Exhausted);
     println!(
-        "{candidates} candidates in {secs:.2}s = {:.2} M checks/s on {} threads",
+        "{candidates} 個の候補を {secs:.2} 秒で照合: {:.2} M チェック/秒 ({} スレッド)",
         candidates as f64 / secs / 1e6,
         cfg.threads
     );
     Ok(ExitCode::SUCCESS)
 }
 
-/// Prints the password as UTF-8 when it is valid text, otherwise as hex.
+/// パスワードが UTF-8 として妥当ならそのまま、そうでなければ16進で表示する。
 fn display_password(pw: &[u8]) -> String {
     match std::str::from_utf8(pw) {
         Ok(s) => s.to_owned(),

@@ -1,4 +1,4 @@
-//! Parallel search over a mask's keyspace.
+//! マスクの探索空間を並列に探索する。
 
 use crate::mask::Mask;
 use crate::r2::{Params, MAX_PASSWORD_LEN};
@@ -7,15 +7,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
-/// Candidates between progress reports.
+/// 経過表示の間隔 (候補数)。
 const CHUNK: u64 = 250_000_000;
 
-/// Runtime options for [`search`].
+/// [`search`] の実行時オプション。
 #[derive(Clone, Debug)]
 pub struct SearchConfig {
-    /// Worker threads. Defaults to all available cores.
+    /// ワーカースレッド数。デフォルトは全コア。
     pub threads: usize,
-    /// Print progress to stderr every ~250M candidates.
+    /// 約2.5億候補ごとに経過を stderr へ出力する。
     pub progress: bool,
 }
 
@@ -25,20 +25,20 @@ impl Default for SearchConfig {
     }
 }
 
-/// Outcome of one [`search`] call.
+/// [`search`] 1回分の結果。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// The password, as raw bytes (truncated to 32).
+    /// パスワード (生バイト。32バイトで打ち切り)。
     Found(Vec<u8>),
-    /// Exhausted the keyspace without a match.
+    /// 探索空間を使い切ったが一致しなかった。
     Exhausted,
 }
 
-/// Enumerates every candidate of `mask` and returns the first match.
+/// `mask` の全候補を列挙し、最初に一致したものを返す。
 ///
-/// Four candidates are verified per iteration so the MD5 and RC4 key schedule
-/// dependency chains overlap (see [`Params::check4`]). Hits from that fast
-/// path are confirmed with the full 32-byte comparison before being returned.
+/// MD5 と RC4 の鍵スケジュールはどちらも依存チェーンが逐次なので、1回の反復で
+/// 4候補を同時に検証してチェーン同士を重ねる ([`Params::check4`])。この高速経路の
+/// ヒットは、返す前に32バイト全文の比較で確認する。
 pub fn search(params: &Params, mask: &Mask, cfg: &SearchConfig) -> Outcome {
     let total = mask.keyspace() as u64;
     if total == 0 {
@@ -46,7 +46,7 @@ pub fn search(params: &Params, mask: &Mask, cfg: &SearchConfig) -> Outcome {
     }
     let started = Instant::now();
     if cfg.progress {
-        eprintln!("mask {} length {} keyspace {total}", mask, mask.len());
+        eprintln!("マスク {} / 長さ {} / 組み合わせ {total}", mask, mask.len());
     }
 
     let pool = rayon::ThreadPoolBuilder::new().num_threads(cfg.threads).build().expect("thread pool");
@@ -57,8 +57,8 @@ pub fn search(params: &Params, mask: &Mask, cfg: &SearchConfig) -> Outcome {
     while begin < total {
         let end = begin.saturating_add(CHUNK).min(total);
         pool.install(|| {
-            // Four candidates per group; the final group may repeat indices
-            // past `end`, which only costs a few redundant checks.
+            // 1グループ = 4候補。最終グループは `end` を超える番号を繰り返すが、
+            // 数回の無駄な照合で済む。
             let groups = (end - begin).div_ceil(4);
             (0..groups).into_par_iter().find_any(|&g| {
                 if stop.load(Ordering::Relaxed) {
@@ -89,24 +89,24 @@ pub fn search(params: &Params, mask: &Mask, cfg: &SearchConfig) -> Outcome {
         });
         if let Some(pw) = found.lock().unwrap().clone() {
             if cfg.progress {
-                eprintln!("found after {end} candidates in {:.1}s", started.elapsed().as_secs_f64());
+                eprintln!("{end} 個目までに発見 ({:.1} 秒)", started.elapsed().as_secs_f64());
             }
             return Outcome::Found(pw);
         }
         if cfg.progress {
             let el = started.elapsed().as_secs_f64();
-            eprintln!("  {end} / {total} checked, {el:.1}s, {:.2} M/s", end as f64 / el / 1e6);
+            eprintln!("  {end} / {total} 照合済み、{el:.1} 秒、{:.2} M/秒", end as f64 / el / 1e6);
         }
         begin = end;
     }
     if cfg.progress {
-        eprintln!("exhausted {total} candidates in {:.1}s", started.elapsed().as_secs_f64());
+        eprintln!("{total} 個をすべて照合 ({:.1} 秒)", started.elapsed().as_secs_f64());
     }
     Outcome::Exhausted
 }
 
-/// Runs [`search`] for every prefix length of `mask` from `min` to `max`
-/// (inclusive), shortest first.
+/// `mask` の接頭辞について長さ `min`〜`max` (両端を含む) のそれぞれで
+/// [`search`] を実行する。短いものから順に。
 pub fn search_incremental(
     params: &Params,
     mask: &Mask,
@@ -152,14 +152,14 @@ mod tests {
 
     #[test]
     fn finds_password_in_last_lane_of_last_group() {
-        // 100 candidates = 25 exact groups; "99" is lane 3 of group 24.
+        // 100候補 = ちょうど25グループ。"99" はグループ24のレーン3。
         let (_d, p) = fixture("99");
         assert_eq!(search(&p, &mask("?d?d"), &cfg()), Outcome::Found(b"99".to_vec()));
     }
 
     #[test]
     fn handles_partial_last_group() {
-        // 26 candidates -> 6 full groups + one group of 2 (indices clamped).
+        // 26候補 → 6グループ + 2件の端数 (番号はクランプされる)。
         let (_d, p) = fixture("z");
         assert_eq!(search(&p, &mask("?l"), &cfg()), Outcome::Found(b"z".to_vec()));
     }

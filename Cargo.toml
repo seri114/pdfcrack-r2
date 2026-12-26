@@ -3,10 +3,10 @@ name = "pdfcrack-r2"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
-description = "Fast brute-force password recovery for PDF files encrypted with the legacy RC4-40 Standard Security Handler (Revision 2)"
+description = "PDF の旧式暗号 Standard セキュリティハンドラ Revision 2 (RC4-40) のパスワードを総当たりで高速に復元するツール"
 readme = "README.md"
 license = "MIT"
-repository = "https://github.com/YOUR_HANDLE/pdfcrack-r2"
+repository = "https://github.com/seri114/pdfcrack-r2"
 keywords = ["pdf", "password", "brute-force", "rc4", "recovery"]
 categories = ["command-line-utilities", "cryptography"]
 

@@ -1,173 +1,185 @@
 # pdfcrack-r2
 
-[![CI](https://github.com/YOUR_HANDLE/pdfcrack-r2/actions/workflows/ci.yml/badge.svg)](https://github.com/YOUR_HANDLE/pdfcrack-r2/actions/workflows/ci.yml)
+[![CI](https://github.com/seri114/pdfcrack-r2/actions/workflows/ci.yml/badge.svg)](https://github.com/seri114/pdfcrack-r2/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](Cargo.toml)
 
-Fast brute-force password recovery for PDF files encrypted with the **Standard
-Security Handler, Revision 2** (`/V 1 /R 2`): the 40-bit RC4 scheme that
-Acrobat 3 and 4 introduced and that many Japanese payroll, banking and
-government portals still emit today.
+PDF の旧式暗号「**Standard セキュリティハンドラ Revision 2**」(`/V 1 /R 2`) で
+保護されたファイルのパスワードを、総当たりで高速に復元するツールです。
+Acrobat 3 / 4 の時代に導入された RC4 40ビットの方式で、現在も給与明細や
+源泉徴収票、金融機関や自治体のポータルなどでよく見かけます。
 
-Given a mask describing the password's shape, it enumerates every candidate on
-all CPU cores and verifies each one against the document's `/U` entry. When it
-finds a match it prints the password and can write a decrypted copy.
+パスワードの形をマスクで指定すると、全 CPU コアで候補を片っ端から生成し、
+文書の `/U` エントリと照合します。一致すればパスワードを表示し、必要なら
+復号したコピーも書き出します。
 
 ```
 $ pdfcrack-r2 payslip.pdf -m 'Hanako-?d?d?d?d?d?d?d?d?d'
-Password: Hanako-482019357
-found in 53.2s
+パスワード: Hanako-482019357
+53.2 秒で見つかりました
 ```
 
-## Why only Revision 2?
+## 名前の「r2」は?
 
-Revision 2 derives a **40-bit** key, but the search is really over the
-human-chosen password, so what matters is the mask. RC4-128 (`/R 3`) and
-AES-128/256 (`/R 4`–`/R 6`) use the same "derive a key, compare a hash" shape,
-so this tool's verification code could be extended to them — but those files
-almost always have strong, randomly generated passwords, and no mask will help.
-`--info` tells you what a file uses:
+PDF の暗号方式は「セキュリティハンドラのリビジョン」で区別され、暗号辞書の
+`/R` に書かれます。`r2` はその **Revision 2**、つまり `/R 2` のことです。
+40ビット RC4 だけに対応していることが名前から分かるようにしました。
+
+| `/R` | 方式 | 鍵長 | 総当たりでの復元 |
+|------|------|------|----------------|
+| **2** | RC4 | 40ビット | **本ツールの対象** |
+| 3 | RC4 | 128ビット | 非対応 |
+| 4 | RC4 / AES | 128ビット | 非対応 |
+| 5, 6 | AES | 256ビット | 非対応 |
+
+Revision 2 でも鍵そのものは40ビットですが、実際に探索するのは人が決めた
+パスワードなので、効率はマスクの精度で決まります。RC4-128 や AES も「鍵を
+導出してハッシュを比べる」という形は同じなので検証コードは拡張できますが、
+そうしたファイルはほぼ常に強いランダムパスワードで守られており、マスクでは
+歯が立ちません。`--info` でファイルの方式を確認できます。
 
 ```
 $ pdfcrack-r2 modern.pdf --info
-Security handler : Standard (/V 5 /R 6, 256-bit)
-Supported        : no - only Revision 2 (RC4-40) can be brute-forced
+セキュリティハンドラ: Standard (/V 5 /R 6, 256 ビット)
+対応              : 対象外。総当たりで復元できるのは Revision 2 (RC4-40) のみです
 ```
 
-## Install
+## インストール
 
-**From source** (Rust 1.88 or newer):
+**ソースから** (Rust 1.88 以上):
 
 ```sh
-cargo install --git https://github.com/YOUR_HANDLE/pdfcrack-r2
+cargo install --git https://github.com/seri114/pdfcrack-r2
 ```
 
-or clone and `cargo build --release`. The binary lands in
-`target/release/pdfcrack-r2`.
+またはクローンして `cargo build --release`。実行ファイルは
+`target/release/pdfcrack-r2` にできます。
 
-## Usage
+## 使い方
 
 ```
 pdfcrack-r2 [OPTIONS] [PDF]
 
 Arguments:
-  [PDF]  Encrypted PDF file
+  [PDF]                        暗号化された PDF ファイル
 
 Options:
-  -m, --mask <MASK>           Candidate mask
-  -1, --custom-charset1 <CS>  Charset for ?1 (may contain placeholders, e.g. '?l?d')
-  -2, --custom-charset2 <CS>  Charset for ?2
-  -3, --custom-charset3 <CS>  Charset for ?3
-  -4, --custom-charset4 <CS>  Charset for ?4
-      --increment             Try every prefix of the mask, shortest first
-      --min-len <N>           Shortest prefix with --increment [default: 1]
-      --max-len <N>           Longest prefix with --increment [default: mask length]
-  -o, --output <FILE>         Write a decrypted copy once the password is found
-  -t, --threads <N>           Worker threads [default: all cores]
-  -v, --verbose               Show progress on stderr
-      --info                  Only report which encryption the file uses
-      --benchmark             Measure checks/s on this machine and exit
-  -h, --help                  Print help (see mask syntax)
-  -V, --version               Print version
+  -m, --mask <MASK>            候補のマスク (プレースホルダーは下記参照)
+  -1, --custom-charset1 <CHARSET>  ?1 の文字セット (中に ?l などのプレースホルダーを含められる)
+  -2, --custom-charset2 <CHARSET>  ?2 の文字セット
+  -3, --custom-charset3 <CHARSET>  ?3 の文字セット
+  -4, --custom-charset4 <CHARSET>  ?4 の文字セット
+      --increment              マスクの各長さの接頭辞を、短いものから順にすべて試す
+      --min-len <N>            --increment で試す最短の長さ [デフォルト: 1]
+      --max-len <N>            --increment で試す最長の長さ [デフォルト: マスクの長さ]
+  -o, --output <FILE>          パスワード発見後、復号したコピーを FILE に書き出す
+  -t, --threads <N>            ワーカースレッド数 [デフォルト: 全コア]
+  -v, --verbose                経過を stderr に表示する
+      --info                   ファイルの暗号方式だけを調べて終了する
+      --benchmark              このマシンの照合速度を測定して終了する
+  -h, --help                   ヘルプ (マスクの構文も表示)
+  -V, --version                バージョン
 ```
 
-### Masks
+### マスク
 
-Masks use hashcat syntax. Each placeholder is one byte of the password; every
-other byte is literal. The rightmost placeholder cycles fastest.
+マスクは hashcat と同じ構文です。プレースホルダー1個がパスワードの1バイトに
+対応し、それ以外のバイトはそのまま文字として扱われます。いちばん右の
+プレースホルダーが最も速く回ります。
 
-| Token | Charset                 | Size |
-|-------|-------------------------|------|
-| `?d`  | `0-9`                   | 10 |
-| `?l`  | `a-z`                   | 26 |
-| `?u`  | `A-Z`                   | 26 |
-| `?h`  | `0-9a-f`                | 16 |
-| `?H`  | `0-9A-F`                | 16 |
-| `?s`  | punctuation and symbols | 32 |
-| `?a`  | printable ASCII         | 95 |
-| `?b`  | all 256 byte values     | 256 |
-| `?1`–`?4` | custom charsets     | — |
-| `??`  | literal `?`             | 1 |
+| トークン | 文字セット | 文字数 |
+|---------|-----------|-------|
+| `?d`  | `0-9` | 10 |
+| `?l`  | `a-z` | 26 |
+| `?u`  | `A-Z` | 26 |
+| `?h`  | `0-9a-f` | 16 |
+| `?H`  | `0-9A-F` | 16 |
+| `?s`  | 記号 | 32 |
+| `?a`  | 印字可能な ASCII 全体 | 95 |
+| `?b`  | 全 256 バイト | 256 |
+| `?1`–`?4` | カスタム文字セット | — |
+| `??`  | `?` そのもの | 1 |
 
-Custom charsets are defined with `-1` … `-4` and may themselves reference
-built-in placeholders: `-1 '?l?d'` means `a-z0-9`.
+カスタム文字セットは `-1`〜`-4` で定義し、中に組み込みのプレースホルダーを
+使えます。`-1 '?l?d'` は `a-z0-9` の意味です。
 
-### Examples
+### 例
 
 ```sh
-# Any 8-digit number (birthday, employee number, postal code)
+# 8桁の数字すべて (生年月日、社員番号、郵便番号など)
 pdfcrack-r2 doc.pdf -m '?d?d?d?d?d?d?d?d'
 
-# Unknown length: try 1..=10 digits, shortest first
+# 桁数が不明なら、1〜10桁を短い順に
 pdfcrack-r2 doc.pdf -m '?d?d?d?d?d?d?d?d?d?d' --increment
 
-# A known prefix followed by 9 digits
+# 既知の接頭辞 + 9桁
 pdfcrack-r2 doc.pdf -m 'A123-?d?d?d?d?d?d?d?d?d'
 
-# Capitalised six-letter word plus two digits, e.g. "Haruki42"
+# 先頭だけ大文字の6文字の語 + 2桁 (例: "Haruki42")
 pdfcrack-r2 doc.pdf -m '?u?l?l?l?l?l?l?d?d'
 
-# Eight characters from a-z0-9
+# a-z0-9 からなる8文字
 pdfcrack-r2 doc.pdf -m '?1?1?1?1?1?1?1?1' -1 '?l?d'
 
-# Find and immediately write an unencrypted copy
+# 見つけたらそのまま復号コピーを書き出す
 pdfcrack-r2 doc.pdf -m '1990?d?d?d?d' -o doc-decrypted.pdf
 ```
 
-### Output and exit codes
+### 出力と終了コード
 
-The password is printed to stdout as `Password: <pw>` (hex bytes if the
-password is not valid UTF-8). Diagnostics and timing go to stderr, so
-`pdfcrack-r2 doc.pdf -m '...' | head -1` is script-friendly.
+パスワードは stdout に `パスワード: <pw>` として出力します (UTF-8 として
+妥当でなければ16進)。経過や所要時間は stderr なので、
+`pdfcrack-r2 doc.pdf -m '...' | head -1` のようにスクリプトから使いやすく
+なっています。
 
-| Code | Meaning |
-|------|---------|
-| 0 | Password found |
-| 1 | Keyspace exhausted, or `--info` on an unsupported file |
-| 2 | Usage error, unreadable file, unsupported encryption |
+| コード | 意味 |
+|-------|------|
+| 0 | パスワードが見つかった |
+| 1 | 全候補を試したが見つからなかった / `--info` で未対応のファイルだった |
+| 2 | 引数の誤り、ファイルが読めない、未対応の暗号方式 |
 
-## How it is fast
+## なぜ速いか
 
-Each candidate costs one MD5 over 84 bytes, one RC4 key schedule and one or
-two RC4 output bytes. Both MD5 and the RC4 key schedule are strictly serial
-dependency chains, so a naive checker leaves most of the CPU idle.
-`pdfcrack-r2` verifies four candidates per iteration with the independent
-chains interleaved, letting the out-of-order engine fill the gaps, and folds
-the MD5 round constants and rotations at compile time. The result is roughly
-**19 million checks per second on an Apple M1** (8 cores), about 2× a
-straightforward implementation and 20× a Python loop.
+候補1件の検証には、84バイトの MD5 1回、RC4 の鍵スケジュール 1回、RC4 の
+出力1〜2バイトが必要です。MD5 も RC4 の鍵スケジュールも依存チェーンが
+完全に逐次なので、素直に実装すると CPU の大部分が遊んでしまいます。
 
-Run `pdfcrack-r2 --benchmark` to measure your machine.
+`pdfcrack-r2` は1回の反復で4候補を検証し、独立したチェーンを交互に並べて
+アウトオブオーダー実行に隙間を埋めさせます。MD5 のラウンド定数と回転量は
+コンパイル時に畳み込みます。その結果、**Apple M1 (8コア) で約2,400万
+チェック/秒**。素直な実装の約2倍、Python ループの約20倍です。
 
-## Limitations
+`pdfcrack-r2 --benchmark` で自分のマシンで測定できます。
 
-- Only Revision 2 (`/V 1 /R 2`). The tool refuses other revisions with a clear
-  message instead of silently doing nothing.
-- Masks are ASCII. PDF passwords with non-Latin characters depend on the
-  producer's encoding and are out of scope.
-- Passwords are truncated to 32 bytes, as the PDF specification requires; masks
-  longer than 32 bytes are rejected.
+## 制限
 
-## Use responsibly
+- 対応は Revision 2 (`/V 1 /R 2`) のみ。それ以外は黙って何もしないのではなく、
+  理由を示して拒否します。
+- マスクは ASCII のみ。日本語などを含むパスワードは作成側ソフトのエンコーディング
+  に依存するため、対象外です。
+- パスワードは PDF 仕様により32バイトで打ち切られます。32バイトを超える
+  マスクはエラーにします。
 
-Recover passwords only for documents you own or are authorised to access, such
-as your own family's tax or payroll documents. The tool does not break the
-cipher; it guesses passwords you describe. Do not use it on files you are not
-entitled to open.
+## 使い方の心得
 
-## Development
+自分の文書、または開く権利のある文書のパスワードを復元するためだけに使って
+ください (たとえば家族の確定申告用の書類など)。このツールは暗号を破るのでは
+なく、あなたが指定した形のパスワードを当てていくものです。開く権利のない
+ファイルに使わないでください。
+
+## 開発
 
 ```sh
 cargo build --release
-cargo test            # unit + end-to-end tests (builds encrypted fixtures)
+cargo test            # 単体テスト + end-to-end テスト (暗号化済み PDF をその場で生成)
 target/release/pdfcrack-r2 --benchmark
-cargo fmt --check && cargo clippy --all-targets -- -D warnings
+cargo fmt --all --check && cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-`test-util` is a Cargo feature that exposes helpers for building Revision 2
-and RC4-128 encrypted PDFs in memory. It is enabled automatically for the test
-suite and is not part of the default build.
+`test-util` は、Revision 2 と RC4-128 で暗号化した PDF をメモリ上に作る
+補助関数を公開する Cargo フィーチャーです。テストスイートでは自動的に有効に
+なり、デフォルトのビルドには含まれません。
 
-## License
+## ライセンス
 
-MIT © 2026 YOUR_HANDLE. See [LICENSE](LICENSE).
+MIT © 2026 seri114. 詳細は [LICENSE](LICENSE) を参照してください。

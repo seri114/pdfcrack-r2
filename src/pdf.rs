@@ -1,45 +1,45 @@
-//! Reading encryption parameters from PDF files and writing decrypted copies.
+//! PDF ファイルから暗号パラメータを読み取り、復号したコピーを書き出す。
 
 use crate::r2::{Params, ParamsError};
 use lopdf::{Document, LoadOptions, Object};
 use std::path::Path;
 
-/// Errors while inspecting or decrypting a PDF.
+/// PDF の調査や復号の途中で発生するエラー。
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("failed to read PDF: {0}")]
+    #[error("PDF を読み込めません: {0}")]
     Io(#[from] std::io::Error),
-    #[error("invalid PDF: {0}")]
+    #[error("PDF が不正です: {0}")]
     Parse(#[from] lopdf::Error),
-    #[error("the document is not encrypted")]
+    #[error("この文書は暗号化されていません")]
     NotEncrypted,
-    #[error("unsupported security handler `{0}`; only the Standard security handler is supported")]
+    #[error("セキュリティハンドラ「{0}」には対応していません。対応しているのは Standard のみです")]
     UnsupportedHandler(String),
     #[error(
-        "unsupported encryption: /V {v} /R {r}. Only Revision 2 (RC4, 40-bit) is brute-forceable; \
-         RC4-128 and AES-128/256 are not"
+        "対応していない暗号方式です: /V {v} /R {r}。総当たりで復元できるのは Revision 2 (RC4、40ビット) \
+         のみです。RC4-128 や AES-128/256 は現実的ではありません"
     )]
     UnsupportedRevision { v: i64, r: i64 },
-    #[error("encrypted document has no trailer /ID")]
+    #[error("暗号化された文書にトレーラ /ID がありません")]
     MissingFileId,
-    #[error("invalid encryption dictionary: {0}")]
+    #[error("暗号化辞書が不正です: {0}")]
     BadParams(#[from] ParamsError),
-    #[error("wrong password")]
+    #[error("パスワードが違います")]
     WrongPassword,
-    #[error("password is not valid UTF-8; only ASCII masks are supported")]
+    #[error("パスワードが UTF-8 ではありません。対応しているのは ASCII のマスクのみです")]
     NonUtf8Password,
-    #[error("output path is the same as the input path")]
+    #[error("出力先が入力と同じパスです")]
     SamePath,
 }
 
-/// What kind of encryption a document uses.
+/// 文書が使っている暗号方式。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EncryptionInfo {
-    /// `/V`: 1 = 40-bit RC4, 2 = RC4 ≥ 40-bit, 4 = CF with RC4/AES-128, 5 = AES-256.
+    /// `/V`: 1 = RC4 40ビット、2 = 40ビット超の RC4、4 = RC4/AES-128、5 = AES-256。
     pub version: i64,
-    /// `/R`: revision of the Standard security handler.
+    /// `/R`: Standard セキュリティハンドラのリビジョン。
     pub revision: i64,
-    /// `/Filter`, normally `Standard`.
+    /// `/Filter`。通常は `Standard`。
     pub handler: String,
     pub key_length_bits: u32,
 }
@@ -50,13 +50,13 @@ impl EncryptionInfo {
     }
 }
 
-/// Minimal description of the document's encryption, for `--info`.
+/// `--info` 用の、文書の暗号方式の簡単な説明。
 pub fn inspect(path: &Path) -> Result<EncryptionInfo, Error> {
     let doc = Document::load(path)?;
     info_of(&encryption_dict(&doc)?)
 }
 
-/// Extracts the parameters needed to verify passwords against `path`.
+/// `path` のパスワードを検証するのに必要なパラメータを取り出す。
 pub fn read_params(path: &Path) -> Result<Params, Error> {
     let doc = Document::load(path)?;
     let enc = encryption_dict(&doc)?;
@@ -81,12 +81,12 @@ pub fn read_params(path: &Path) -> Result<Params, Error> {
     Ok(Params::new(o, u, p, id0)?)
 }
 
-/// Writes a decrypted copy of `input` to `output`.
+/// `input` を復号したコピーを `output` に書き出す。
 ///
-/// The document is loaded *with* the password rather than loaded and then
-/// decrypted in place: `lopdf` keeps the objects of an encrypted file as raw
-/// bytes until a password authenticates, so a passwordless `load` followed by
-/// `decrypt_raw` would decrypt nothing and save an empty document.
+/// 文書をいったん読み込んでから復号するのではなく、パスワード付きで読み込む。
+/// lopdf は暗号化ファイルのオブジェクトを、パスワードが通るまで生バイトのまま
+/// 保持するため、パスワードなしの `load` → `decrypt_raw` だと何も復号されず、
+/// 空の文書が保存されてしまう。
 pub fn decrypt(input: &Path, password: &[u8], output: &Path) -> Result<(), Error> {
     if input == output {
         return Err(Error::SamePath);
@@ -145,7 +145,7 @@ mod tests {
         decrypt(&enc, b"s3cret", &dec).unwrap();
         let plain = Document::load(&dec).unwrap();
         assert!(plain.trailer.get(b"Encrypt").is_err());
-        // The content must survive, not just the encryption be dropped.
+        // 暗号が外れただけでは足りず、中身も残っていなければならない。
         assert_eq!(plain.get_pages().len(), 1);
         assert_eq!(page_content(&plain, 1), b"hi");
     }

@@ -1,38 +1,38 @@
-//! Standard Security Handler, Revision 2 password verification.
+//! Standard セキュリティハンドラ Revision 2 のパスワード検証。
 //!
-//! Revision 2 (`/R 2`, `/V 1`) is the 40-bit RC4 scheme introduced with PDF 1.2.
-//! The user-password check is fully specified by four values taken from the
-//! document: the 32-byte `/O` and `/U` entries, the 32-bit permissions integer
-//! `/P` and the first element of the trailer `/ID` array.
+//! Revision 2 (`/R 2`, `/V 1`) は PDF 1.2 で導入された RC4 40ビットの方式。
+//! ユーザーパスワードの検証は、文書から取った4つの値だけで決まる。
+//! 32バイトの `/O` と `/U`、32ビットの権限フラグ `/P`、トレーラ `/ID` 配列の
+//! 先頭要素である。
 
 use std::fmt;
 
-/// The 32-byte padding string applied to every password (PDF 32000-1 §7.6.3.3).
+/// すべてのパスワードに適用される32バイトのパディング文字列 (PDF 32000-1 §7.6.3.3)。
 pub const PAD: [u8; 32] = [
     0x28, 0xbf, 0x4e, 0x5e, 0x4e, 0x75, 0x8a, 0x41, 0x64, 0x00, 0x4e, 0x56, 0xff, 0xfa, 0x01, 0x08, 0x2e,
     0x2e, 0x00, 0xb6, 0xd0, 0x68, 0x3e, 0x80, 0x2f, 0x0c, 0xa9, 0xfe, 0x64, 0x53, 0x69, 0x7a,
 ];
 
-/// Maximum password length in bytes; longer passwords are truncated.
+/// パスワードの最大長 (バイト)。これを超える分は打ち切られる。
 pub const MAX_PASSWORD_LEN: usize = 32;
 
-/// Errors produced while constructing [`Params`].
+/// [`Params`] の構築時に発生するエラー。
 #[derive(Debug, thiserror::Error)]
 pub enum ParamsError {
-    #[error("`/O` entry must be 32 bytes, got {0}")]
+    #[error("`/O` は 32 バイトである必要があります (実際は {0} バイト)")]
     BadO(usize),
-    #[error("`/U` entry must be 32 bytes, got {0}")]
+    #[error("`/U` は 32 バイトである必要があります (実際は {0} バイト)")]
     BadU(usize),
-    #[error("file `/ID` must be 16 bytes, got {0}")]
+    #[error("ファイル `/ID` は 16 バイトである必要があります (実際は {0} バイト)")]
     BadId(usize),
 }
 
-/// Everything needed to verify candidate passwords against one document.
+/// 1つの文書のパスワードを検証するのに必要なものすべて。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Params {
     pub o: [u8; 32],
     pub u: [u8; 32],
-    /// Permissions flags as a signed 32-bit integer, exactly as stored in `/P`.
+    /// 権限フラグ。`/P` に格納されている符号付き32ビット整数そのまま。
     pub p: i32,
     pub id0: [u8; 16],
 }
@@ -47,15 +47,15 @@ impl Params {
         })
     }
 
-    /// Full verification of a single candidate (all 32 bytes of `/U`).
+    /// 候補1件の完全な検証 (`/U` の32バイトすべてを比較)。
     #[inline]
     pub fn check(&self, pw: &[u8]) -> bool {
         let mut bufs = [[0u8; 84]; 4];
         for b in &mut bufs {
             self.fill(pw, b);
         }
-        // The 4-lane MD5 is reused with the same input in every lane; this
-        // path only runs for candidates that already passed `check4`.
+        // 4レーン MD5 に同じ入力を4つ渡して使う。この経路は `check4` を
+        // 通過した候補に対してしか実行されないため、無駄は問題にならない。
         let keys = md5_84b_x4(&bufs);
         let mut s = ksa(&keys[0]);
         let mut ks = [0u8; 32];
@@ -68,11 +68,11 @@ impl Params {
         true
     }
 
-    /// Fast screening of four candidates at once.
+    /// 4候補を一度に選別する高速な検証。
     ///
-    /// Returns a bitmask of lanes whose RC4 keystream matches the first two
-    /// bytes of `/U`. A random wrong password passes with probability 1/65536,
-    /// so callers must confirm hits with [`Params::check`].
+    /// RC4 のキーストリーム先頭2バイトが `/U` と一致したレーンのビットマスクを返す。
+    /// ランダムな誤答が通る確率は 1/65536 なので、呼び出し側はヒットを
+    /// [`Params::check`] で確認しなければならない。
     #[inline]
     pub fn check4(&self, pws: [&[u8]; 4]) -> u8 {
         let mut bufs = [[0u8; 84]; 4];
@@ -134,7 +134,7 @@ const S_INIT: [u8; 256] = {
     a
 };
 
-/// Single-lane key scheduling. Only used to confirm rare hits from `check4`.
+/// 1レーンの鍵スケジュール。`check4` のまれなヒットの確認にしか使わない。
 fn ksa(key: &[u8; 5]) -> [u8; 256] {
     let mut s = S_INIT;
     let mut j = 0u8;
@@ -145,19 +145,19 @@ fn ksa(key: &[u8; 5]) -> [u8; 256] {
     s
 }
 
-/// Key scheduling for four lanes at once.
+/// 4レーン分の鍵スケジュールを一度に行う。
 ///
-/// `j == i` makes `swap(s[i], s[j])` a no-op, so the branch is dropped
-/// entirely: `j` is effectively random, which made the old `if j != i` branch
-/// unpredictable and cost a misprediction every other iteration.
+/// `j == i` のとき `swap(s[i], s[j])` は自己スワップで無害なので、分岐ごと除去する。
+/// `j` は実質ランダムで、かつての `if j != i` は予測がほとんど当たらず、
+/// 1回おきに予測ミスのコストを支払っていた。
 #[inline(always)]
 fn ksa4(keys: &[[u8; 5]; 4], out: &mut [[u8; 256]; 4]) {
     for s in out.iter_mut() {
         *s = S_INIT;
     }
     let mut j = [0u8; 4];
-    // SAFETY: all pointers stay inside their own 256-byte S-box; `i` is in
-    // 0..256 and `j` is a u8.
+    // SAFETY: 各ポインタはそれぞれの 256 バイトの S-box の内側に留まる。
+    // `i` は 0..256、`j` は u8 である。
     unsafe {
         let p = [out[0].as_mut_ptr(), out[1].as_mut_ptr(), out[2].as_mut_ptr(), out[3].as_mut_ptr()];
         macro_rules! step {
@@ -166,7 +166,7 @@ fn ksa4(keys: &[[u8; 5]; 4], out: &mut [[u8; 256]; 4]) {
                 std::ptr::swap(p[$l].add($i), p[$l].add(usize::from(j[$l])));
             };
         }
-        // Five steps per unrolled block so the key index is a constant.
+        // 鍵のインデックスが定数になるよう、5ステップ単位で展開する。
         macro_rules! block {
             ($i:expr) => {
                 step!(0, $i, keys[0][$i % 5]);
@@ -201,7 +201,7 @@ fn ksa4(keys: &[[u8; 5]; 4], out: &mut [[u8; 256]; 4]) {
     }
 }
 
-/// Runs `out.len()` PRGA steps, mutating `s` and writing keystream bytes to `out`.
+/// PRGA を `out.len()` ステップ実行し、`s` を更新しながらキーストリームを `out` に書き込む。
 #[inline(always)]
 fn prga(s: &mut [u8; 256], out: &mut [u8]) {
     let mut i = 0u8;
@@ -216,10 +216,10 @@ fn prga(s: &mut [u8; 256], out: &mut [u8]) {
 }
 
 // ---------------------------------------------------------------------------
-// MD5 (four lanes interleaved)
+// MD5 (4レーンをインターリーブ)
 // ---------------------------------------------------------------------------
 
-// MD5 per-round constants (floor(abs(sin(i+1)) * 2^32)).
+// MD5 のラウンド定数 (floor(abs(sin(i+1)) * 2^32))。
 const K: [u32; 64] = [
     0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
     0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
@@ -252,9 +252,8 @@ macro_rules! f4 {
     };
 }
 
-// One MD5 step for one lane. `K[k]` and the rotation amount are literals, so
-// both fold to constants. `k` is an expression (`$k + 1` etc.) because the
-// callers step through consecutive constants.
+// 1レーン分の MD5 1ステップ。`K[k]` と回転量はリテラルなのでどちらも定数に畳み込まれる。
+// 呼び出し側が連続する定数を順に渡すため、`k` は式 (`$k + 1` など) にしてある。
 macro_rules! step_lane {
     ($a:ident, $b:ident, $c:ident, $d:ident, $l:literal, $m:ident[$g:expr], $k:expr, $r:literal, $f:ident) => {{
         let f = $f!($b[$l], $c[$l], $d[$l]);
@@ -273,7 +272,7 @@ macro_rules! step4 {
         step_lane!($a, $b, $c, $d, 3, $m[$g], $k, $r, $f);
     }};
 }
-// Four consecutive steps sharing one rotation cycle.
+// 回転量が1サイクル (4ステップ) 分。
 macro_rules! quad {
     ($a:ident, $b:ident, $c:ident, $d:ident, $m:ident, $f:ident, $k:expr,
      $g0:expr, $g1:expr, $g2:expr, $g3:expr, $r0:literal, $r1:literal, $r2:literal, $r3:literal) => {{
@@ -290,22 +289,22 @@ fn md5_block4(st: &mut [[u32; 4]; 4], m: &[[u32; 4]; 16]) {
     let mut b = st[1];
     let mut c = st[2];
     let mut d = st[3];
-    // Round 1: g = k
+    // ラウンド 1: g = k
     quad!(a, b, c, d, m, f1, 0, 0, 1, 2, 3, 7, 12, 17, 22);
     quad!(a, b, c, d, m, f1, 4, 4, 5, 6, 7, 7, 12, 17, 22);
     quad!(a, b, c, d, m, f1, 8, 8, 9, 10, 11, 7, 12, 17, 22);
     quad!(a, b, c, d, m, f1, 12, 12, 13, 14, 15, 7, 12, 17, 22);
-    // Round 2: g = (5k + 1) % 16
+    // ラウンド 2: g = (5k + 1) % 16
     quad!(a, b, c, d, m, f2, 16, 1, 6, 11, 0, 5, 9, 14, 20);
     quad!(a, b, c, d, m, f2, 20, 5, 10, 15, 4, 5, 9, 14, 20);
     quad!(a, b, c, d, m, f2, 24, 9, 14, 3, 8, 5, 9, 14, 20);
     quad!(a, b, c, d, m, f2, 28, 13, 2, 7, 12, 5, 9, 14, 20);
-    // Round 3: g = (3k + 5) % 16
+    // ラウンド 3: g = (3k + 5) % 16
     quad!(a, b, c, d, m, f3, 32, 5, 8, 11, 14, 4, 11, 16, 23);
     quad!(a, b, c, d, m, f3, 36, 1, 4, 7, 10, 4, 11, 16, 23);
     quad!(a, b, c, d, m, f3, 40, 13, 0, 3, 6, 4, 11, 16, 23);
     quad!(a, b, c, d, m, f3, 44, 9, 12, 15, 2, 4, 11, 16, 23);
-    // Round 4: g = 7k % 16
+    // ラウンド 4: g = 7k % 16
     quad!(a, b, c, d, m, f4, 48, 0, 7, 14, 5, 6, 10, 15, 21);
     quad!(a, b, c, d, m, f4, 52, 12, 3, 10, 1, 6, 10, 15, 21);
     quad!(a, b, c, d, m, f4, 56, 8, 15, 6, 13, 6, 10, 15, 21);
@@ -318,13 +317,13 @@ fn md5_block4(st: &mut [[u32; 4]; 4], m: &[[u32; 4]; 16]) {
     }
 }
 
-/// MD5 over four 84-byte messages at once, returning the first five bytes of
-/// each digest (that is all the RC4 key uses).
+/// 84バイトのメッセージ4つに対する MD5 を一度に計算し、各ダイジェストの先頭5バイト
+/// (RC4 の鍵で使うのはここまで) を返す。
 ///
-/// An 84-byte message is exactly two blocks: 64 bytes plus 20 bytes of data,
-/// `0x80`, zero padding and the 672-bit length. Both blocks are processed with
-/// the four independent lanes interleaved so the CPU's out-of-order engine can
-/// overlap their serial dependency chains.
+/// 84バイトのメッセージはちょうど2ブロックになる。1ブロック目はデータ64バイト、
+/// 2ブロック目は残り20バイト + `0x80` + ゼロ詰め + ビット長 672。両ブロックとも
+/// 独立した4レーンをインターリーブして処理し、CPU のアウトオブオーダー実行に
+/// 逐次の依存チェーン同士を重ねさせる。
 #[inline(always)]
 fn md5_84b_x4(bufs: &[[u8; 84]; 4]) -> [[u8; 5]; 4] {
     let mut st = [[0u32; 4]; 4];
@@ -342,8 +341,8 @@ fn md5_84b_x4(bufs: &[[u8; 84]; 4]) -> [[u8; 5]; 4] {
     }
     md5_block4(&mut st, &m);
 
-    // Second block: words 0..5 are bytes 64..84, word 5 starts with 0x80 and
-    // word 14 carries the bit length.
+    // 2ブロック目: ワード 0..5 はバイト 64..84、ワード 5 は 0x80 で始まり、
+    // ワード 14 にビット長が入る。
     for (w, mw) in m.iter_mut().take(5).enumerate() {
         for (l, x) in mw.iter_mut().enumerate() {
             let o = 64 + w * 4;
@@ -376,7 +375,7 @@ mod tests {
         (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
     }
 
-    /// Test vectors generated with pikepdf (`R=2`, RC4-40).
+    /// pikepdf で生成したテストベクタ (`R=2`、RC4-40)。
     const ABC: (&str, &str, i32, &str, &str) = (
         "80f90f0703ea4c9644693f33c07cb54f587dce1e2682fe9ecea6107a1ef630dd",
         "b18f84f2e67a7c6743bfcda00c92b7e1e51a4e81f1131f8307c68f60dccc0028",
@@ -431,7 +430,7 @@ mod tests {
 
     #[test]
     fn truncates_at_32_bytes() {
-        // Generated with the 42-byte password "abcdefghijklmnopqrstuvwx012345IGNORED-TAIL".
+        // 42バイトのパスワード "abcdefghijklmnopqrstuvwx012345IGNORED-TAIL" で生成。
         let p = Params::new(
             &hex("80f90f5254bf0341635d1a2a2753be3f6759429052fca7c8fe21f22114435696"),
             &hex("84253ada2f05b7d3515f751090a8e170e3d8d24d698f92f65d71073b75edf636"),
@@ -444,7 +443,7 @@ mod tests {
         let head = &full[..32];
         assert!(p.check(head));
         assert!(p.check(full));
-        // Byte 33 onward is ignored, byte 32 is not.
+        // 33バイト目以降は無視され、32バイト目は無視されない。
         assert!(p.check(&[&full[..32], b"WHATEVER"].concat()));
         assert!(!p.check(&[&full[..31], b"X", &full[32..]].concat()));
     }
@@ -465,7 +464,7 @@ mod tests {
     #[test]
     fn check4_has_no_false_negatives() {
         let (p, _) = params(PW2);
-        // 4096 wrong candidates: every lane must report no hit.
+        // 4096件の誤答。どのレーンもヒットを報告してはならない。
         let mut n = 0u64;
         for _ in 0..1024 {
             let mut pws = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];

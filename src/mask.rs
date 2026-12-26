@@ -1,60 +1,60 @@
-//! hashcat-style masks.
+//! hashcat と同じ構文のマスク。
 //!
-//! A mask is a byte string in which `?x` placeholders expand to a character
-//! set; every other byte is literal. `?d?d?d` enumerates `000`..=`999` with
-//! the rightmost placeholder cycling fastest, exactly like hashcat.
+//! マスクは `?x` 形式のプレースホルダーを文字セットに展開するバイト列で、
+//! それ以外のバイトはリテラルである。`?d?d?d` は `000`..=`999` を、いちばん右の
+//! プレースホルダーが最も速く回る順に列挙する (hashcat と同じ)。
 //!
-//! | Token | Charset |
-//! |-------|---------|
+//! | トークン | 文字セット |
+//! |---------|-----------|
 //! | `?d`  | `0-9` |
 //! | `?l`  | `a-z` |
 //! | `?u`  | `A-Z` |
 //! | `?h`  | `0-9a-f` |
 //! | `?H`  | `0-9A-F` |
-//! | `?s`  | printable ASCII punctuation and symbols |
-//! | `?a`  | all printable ASCII (`0x20..=0x7e`) |
-//! | `?b`  | all 256 byte values |
-//! | `?1`-`?4` | user-defined via [`CharSets::custom`] |
-//! | `??`  | literal `?` |
+//! | `?s`  | 印字可能な ASCII の記号 |
+//! | `?a`  | 印字可能な ASCII 全部 (`0x20..=0x7e`) |
+//! | `?b`  | 全 256 バイト値 |
+//! | `?1`-`?4` | ユーザー定義 ([`CharSets`]) |
+//! | `??`  | `?` そのもの |
 
 use crate::r2::MAX_PASSWORD_LEN;
 use std::fmt;
 
-/// User-defined charsets for `?1`..=`?4`. Slots left as `None` make the
-/// corresponding placeholder an error when used.
+/// `?1`..=`?4` 用のユーザー定義文字セット。`None` のままのスロットに対応する
+/// プレースホルダーを使うとエラーになる。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CharSets {
     pub custom: [Option<String>; 4],
 }
 
-/// Errors produced by [`Mask::parse`].
+/// [`Mask::parse`] が返すエラー。
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum MaskError {
-    #[error("empty mask")]
+    #[error("マスクが空です")]
     Empty,
-    #[error("mask ends with a lone `?`")]
+    #[error("マスクが単独の「?」で終わっています")]
     TrailingPlaceholder,
-    #[error("unknown placeholder `?{0}` at byte {1}")]
+    #[error("{1} バイト目に不明なプレースホルダー「?{0}」があります")]
     UnknownPlaceholder(char, usize),
-    #[error("placeholder `?{0}` used at byte {1} but custom charset {0} is not defined")]
+    #[error("{1} バイト目で「?{0}」が使われていますが、カスタム文字セット {0} は定義されていません")]
     UndefinedCustom(u8, usize),
-    #[error("custom charset {0} is empty")]
+    #[error("カスタム文字セット {0} が空です")]
     EmptyCustom(u8),
-    #[error("mask expands to {0} bytes; passwords are truncated to {MAX_PASSWORD_LEN} bytes")]
+    #[error("マスクが {0} バイトに展開されます。パスワードは {MAX_PASSWORD_LEN} バイトで打ち切られるため、これより長いマスクは無意味です")]
     TooLong(usize),
-    #[error("keyspace exceeds 2^64 candidates")]
+    #[error("組み合わせ数が 2^64 を超えます")]
     KeyspaceOverflow,
 }
 
-/// A parsed mask: one character set per password byte.
+/// 解析済みマスク。パスワードの1バイトごとに文字セットが1つ対応する。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mask {
     sets: Vec<Vec<u8>>,
 }
 
 impl Mask {
-    /// Parses `s` into a mask. Custom charsets in `cs` may themselves contain
-    /// `?x` placeholders (e.g. `?l?d`).
+    /// `s` をマスクとして解析する。`cs` のカスタム文字セットの中にも
+    /// `?x` プレースホルダー (例: `?l?d`) を書ける。
     pub fn parse(s: &str, cs: &CharSets) -> Result<Self, MaskError> {
         let custom = [
             cs.custom[0].as_deref().map(|c| expand(c, 0)).transpose()?,
@@ -109,7 +109,7 @@ impl Mask {
         Ok(m)
     }
 
-    /// Number of password bytes this mask produces.
+    /// このマスクが生成するパスワードのバイト数。
     pub fn len(&self) -> usize {
         self.sets.len()
     }
@@ -118,18 +118,18 @@ impl Mask {
         self.sets.is_empty()
     }
 
-    /// Total number of candidates.
+    /// 候補の総数。
     pub fn keyspace(&self) -> u128 {
         self.sets.iter().map(|s| s.len() as u128).product()
     }
 
-    /// Returns the prefix of this mask producing `n`-byte passwords.
+    /// `n` バイトのパスワードを生成する、このマスクの接頭辞を返す。
     pub fn truncate(&self, n: usize) -> Mask {
         Mask { sets: self.sets[..n.min(self.sets.len())].to_vec() }
     }
 
-    /// Writes candidate `index` (big-endian mixed radix) into `buf` and
-    /// returns the length written.
+    /// 番号 `index` の候補 (上位桁が左の混合基数) を `buf` に書き込み、
+    /// 書き込んだ長さを返す。
     #[inline]
     pub fn write(&self, mut index: u64, buf: &mut [u8; MAX_PASSWORD_LEN]) -> usize {
         for (pos, set) in self.sets.iter().enumerate().rev() {
@@ -140,7 +140,7 @@ impl Mask {
         self.sets.len()
     }
 
-    /// Convenience for tests: materialise candidate `index` as a `Vec<u8>`.
+    /// テスト用の便利関数。番号 `index` の候補を `Vec<u8>` として返す。
     pub fn candidate(&self, index: u64) -> Vec<u8> {
         let mut buf = [0u8; MAX_PASSWORD_LEN];
         let n = self.write(index, &mut buf);
@@ -164,9 +164,9 @@ impl fmt::Display for Mask {
     }
 }
 
-/// Expands `?x` placeholders inside a custom charset definition.
+/// カスタム文字セットの定義内の `?x` プレースホルダーを展開する。
 fn expand(s: &str, slot: usize) -> Result<Vec<u8>, MaskError> {
-    // Built-in placeholders only; custom sets cannot reference each other.
+    // 組み込みのプレースホルダーのみ。カスタム文字セット同士は参照できない。
     let bytes = s.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -285,9 +285,9 @@ mod tests {
 
     #[test]
     fn keyspace_overflow() {
-        // 256^8 = 2^64 is one past u64::MAX.
+        // 256^8 = 2^64 は u64::MAX のちょうど1つ先。
         assert_eq!(Mask::parse(&"?b".repeat(8), &CharSets::default()), Err(MaskError::KeyspaceOverflow));
-        // 256^7 fits.
+        // 256^7 なら収まる。
         assert_eq!(Mask::parse(&"?b".repeat(7), &CharSets::default()).unwrap().keyspace(), 1u128 << 56);
     }
 

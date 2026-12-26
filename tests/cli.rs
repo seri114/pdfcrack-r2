@@ -1,4 +1,4 @@
-//! End-to-end tests that drive the released binary.
+//! 出来上がったバイナリを実際に動かす end-to-end テスト。
 
 use assert_cmd::Command;
 use pdfcrack_r2::testutil::{encrypted_r2_pdf, encrypted_rc4_128_pdf, page_content};
@@ -24,7 +24,7 @@ fn finds_password_with_literal_prefix() {
         .args(["-m", "Kitcat-?d?d?d?d"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Password: Kitcat-4277"));
+        .stdout(predicate::str::contains("パスワード: Kitcat-4277"));
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn finds_password_with_mixed_charsets() {
         .args(["-m", "?u?l?d"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Password: Zq7"));
+        .stdout(predicate::str::contains("パスワード: Zq7"));
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn incremental_shortest_first() {
         .args(["-m", "?d?d?d?d?d?d", "--increment"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Password: 2020"));
+        .stdout(predicate::str::contains("パスワード: 2020"));
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn custom_charset() {
         .args(["-m", "?1?1?1?1", "-1", "789xyz"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Password: x9y7"));
+        .stdout(predicate::str::contains("パスワード: x9y7"));
 }
 
 #[test]
@@ -75,9 +75,9 @@ fn writes_decrypted_copy() {
     bin().arg(&enc).args(["-m", "?l?l?d?d?d", "-o"]).arg(&out).assert().success();
 
     let doc = lopdf::Document::load(&out).unwrap();
-    assert!(doc.trailer.get(b"Encrypt").is_err(), "output must be unencrypted");
-    assert_eq!(doc.get_pages().len(), 1, "page tree must survive decryption");
-    assert_eq!(page_content(&doc, 1), b"payload", "content stream must be decrypted");
+    assert!(doc.trailer.get(b"Encrypt").is_err(), "出力は暗号化されていないこと");
+    assert_eq!(doc.get_pages().len(), 1, "ページツリーが復元後も残っていること");
+    assert_eq!(page_content(&doc, 1), b"payload", "コンテンツストリームが復号されていること");
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn info_reports_r2() {
     let dir = tempfile::tempdir().unwrap();
     let enc = write(&dir, "enc.pdf", &encrypted_r2_pdf(b"x", "pw", "owner"));
 
-    bin().arg(&enc).arg("--info").assert().success().stdout(predicate::str::contains("/V 1 /R 2, 40-bit"));
+    bin().arg(&enc).arg("--info").assert().success().stdout(predicate::str::contains("/V 1 /R 2, 40 ビット"));
 }
 
 #[test]
@@ -101,14 +101,19 @@ fn refuses_rc4_128() {
     let dir = tempfile::tempdir().unwrap();
     let enc = write(&dir, "enc.pdf", &encrypted_rc4_128_pdf("pw", "owner"));
 
-    bin().arg(&enc).arg("--info").assert().code(1).stderr(predicate::str::contains("only Revision 2"));
+    bin()
+        .arg(&enc)
+        .arg("--info")
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("Revision 2 (RC4-40) のみ"));
 
     bin()
         .arg(&enc)
         .args(["-m", "?d"])
         .assert()
         .code(2)
-        .stderr(predicate::str::contains("unsupported encryption: /V 2 /R 3"));
+        .stderr(predicate::str::contains("対応していない暗号方式です: /V 2 /R 3"));
 }
 
 #[test]
@@ -121,14 +126,14 @@ fn mask_errors_are_reported() {
         .args(["-m", "?q?d"])
         .assert()
         .code(2)
-        .stderr(predicate::str::contains("unknown placeholder `?q`"));
+        .stderr(predicate::str::contains("不明なプレースホルダー「?q」"));
 
     bin()
         .arg(&enc)
         .args(["-m", "?1"])
         .assert()
         .code(2)
-        .stderr(predicate::str::contains("custom charset 1 is not defined"));
+        .stderr(predicate::str::contains("カスタム文字セット 1 は定義されていません"));
 }
 
 #[test]
@@ -138,6 +143,6 @@ fn benchmark_runs() {
         .env("PDFCRACK_BENCH_DIGITS", "4")
         .assert()
         .success()
-        .stdout(predicate::str::contains("10000 candidates in"))
-        .stdout(predicate::str::contains("M checks/s"));
+        .stdout(predicate::str::contains("10000 個の候補を"))
+        .stdout(predicate::str::contains("M チェック/秒"));
 }
