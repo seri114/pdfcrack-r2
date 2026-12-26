@@ -1,0 +1,64 @@
+name: Verify release
+
+# リリース済みの成果物を、各 OS のネイティブランナーにダウンロードして
+# 実行確認する。手動でも起動できる。
+#
+#   gh workflow run verify-release.yml -f tag=v0.1.0
+#
+# 確認内容は scripts/verify-release.sh を参照。
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "確認するリリースのタグ (例: v0.1.0)"
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: "確認するリリースのタグ (例: v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 確認スクリプトとサンプル PDF は現在のブランチのものを使う。
+          sparse-checkout: |
+            scripts/verify-release.sh
+            tests/fixtures
+      - name: 成果物をダウンロードして実行確認
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p "build/${{ matrix.target }}"
+          cd "build/${{ matrix.target }}"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "pdfcrack-r2-${{ matrix.target }}.*"
+          ls -1
+          bash "$GITHUB_WORKSPACE/scripts/verify-release.sh" \
+            "$GITHUB_WORKSPACE/tests/fixtures/r2-sample.pdf" "${TAG#v}"

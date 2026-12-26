@@ -78,3 +78,11 @@ jobs:
           zip: windows
           checksum: sha256
           include: README.md,LICENSE
+
+  # アップロード済みの成果物を各 OS のネイティブランナーで実際に実行して確認する。
+  # 失敗してもリリースは残るが、ワークフローは失敗として表示される。
+  verify:
+    needs: upload-assets
+    uses: ./.github/workflows/verify-release.yml
+    with:
+      tag: ${{ github.ref_name }}

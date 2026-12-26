@@ -200,6 +200,8 @@ cargo fmt --all --check && cargo clippy --all-targets --all-features -- -D warni
 push すると、GitHub Actions が Release を作成して各プラットフォームの
 バイナリをアップロードします (`.github/workflows/release.yml`)。タグと
 `Cargo.toml` のバージョンが一致しない場合は何もリリースされずに失敗します。
+アップロード後、各 OS のランナーが成果物をダウンロードして実行確認します。
+過去のリリースを確認し直すには `gh workflow run verify-release.yml -f tag=v0.1.0` です。
 
 ```sh
 git tag v0.2.0 && git push origin v0.2.0
