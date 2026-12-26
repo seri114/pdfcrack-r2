@@ -29,11 +29,17 @@ else
   shasum -a 256 -c "$sum"
 fi
 
-# Windows ランナーの Git Bash には unzip がないが、tar は .zip も展開できる。
-case "$asset" in
-  *.zip) tar -xf "$asset" ;;
-  *) tar xzf "$asset" ;;
-esac
+if [[ "$asset" == *.zip ]]; then
+  # Windows ランナーの Git Bash には unzip がなく、その tar は .zip を読めない。
+  # 最後は PowerShell に任せる。
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q "$asset"
+  elif ! tar -xf "$asset" 2>/dev/null; then
+    powershell -NoProfile -Command "Expand-Archive -LiteralPath '$asset' -DestinationPath ."
+  fi
+else
+  tar xzf "$asset"
+fi
 bin=$(find . -type f \( -name pdfcrack-r2 -o -name pdfcrack-r2.exe \) | head -n 1)
 [[ -n "$bin" ]] || { echo "バイナリが見つかりません" >&2; exit 1; }
 
