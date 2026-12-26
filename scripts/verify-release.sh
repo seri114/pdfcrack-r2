@@ -9,7 +9,7 @@
 #   4. 復元後の -o で暗号化されていないコピーが書ける
 #   5. 見つからない場合に終了コード 1
 # を確認する。GitHub Actions の各 OS のネイティブランナーから呼ぶことを想定
-# しているため、bash が動ければ追加のツールは不要。
+# しているため、bash と tar と GitHub CLI があれば追加のツールは不要。
 #
 # 使い方: verify-release.sh <サンプルPDF> <期待するバージョン (v なし)>
 
@@ -29,8 +29,9 @@ else
   shasum -a 256 -c "$sum"
 fi
 
+# Windows ランナーの Git Bash には unzip がないが、tar は .zip も展開できる。
 case "$asset" in
-  *.zip) unzip -q "$asset" ;;
+  *.zip) tar -xf "$asset" ;;
   *) tar xzf "$asset" ;;
 esac
 bin=$(find . -type f \( -name pdfcrack-r2 -o -name pdfcrack-r2.exe \) | head -n 1)
